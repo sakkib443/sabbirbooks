@@ -6,7 +6,7 @@
  * briefly down should still serve a page, not a stack trace.
  */
 
-import { priceBook, type BookOffers } from '@/lib/bookOffers';
+import { freeDeliveryFor, priceBook, type BookOffers } from '@/lib/bookOffers';
 
 const API = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000').replace(/\/api\/?$/i, '');
 
@@ -171,7 +171,26 @@ export function landingPrice(book: LandingBook | null) {
           amount: bp.offers.online.amount,
         }
       : null,
+    // The book's free-delivery offer (4 Dec 2026), for a line under the price.
+    freeDelivery: (() => {
+      const fd = freeDeliveryFor(book, { online: false });
+      return fd.enabled ? { label: fd.label, onlineOnly: fd.onlineOnly } : null;
+    })(),
   };
+}
+
+/** The line the storefront shows for a book's free delivery, in the page's language. */
+export function freeDeliveryText(
+  fd: { label: string; onlineOnly: boolean } | null | undefined,
+  isBengali: boolean
+): string {
+  if (!fd) return '';
+  // The admin's own name is Bengali copy; the English page keeps to English.
+  if (isBengali) {
+    const name = fd.label || 'ফ্রি ডেলিভারি';
+    return fd.onlineOnly ? `অনলাইনে পেমেন্ট করলে ${name}` : name;
+  }
+  return fd.onlineOnly ? 'Free delivery when you pay online' : 'Free delivery';
 }
 
 export const formatTk = (n: number) => '৳' + Math.round(n || 0).toLocaleString('en-US');

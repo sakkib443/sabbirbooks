@@ -36,7 +36,17 @@ const toFormValues = (b) => ({
   offers: (() => {
     const ro = resolveOffers(b);
     const row = (r) => ({ enabled: r.enabled, label: r.label, type: r.type, percent: r.percent, amount: r.amount });
-    return { normal: row(ro.normal), preorder: row(ro.preorder), online: row(ro.online) };
+    return {
+      normal: row(ro.normal),
+      preorder: row(ro.preorder),
+      online: row(ro.online),
+      // Not a price offer, so not in resolveOffers: carried across as stored.
+      freeDelivery: {
+        enabled: !!b.offers?.freeDelivery?.enabled,
+        label: b.offers?.freeDelivery?.label || '',
+        onlineOnly: !!b.offers?.freeDelivery?.onlineOnly,
+      },
+    };
   })(),
   preOrderNote: b.preOrderNote || '',
   expectedReleaseDate: b.expectedReleaseDate || '',

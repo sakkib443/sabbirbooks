@@ -80,7 +80,7 @@ import {
   quantityDiscountFor,
 } from "./types";
 import { upazilasOf } from "./bdGeoData";
-import { priceBook, resolveOffers } from "@/lib/bookOffers";
+import { freeDeliveryFor, priceBook, resolveOffers } from "@/lib/bookOffers";
 import { trackOncePerSession, trackPurchase } from "@/lib/metaPixel";
 
 // How many copies of an unprinted book one buyer may pre-order.
@@ -296,6 +296,13 @@ export default function CheckoutView() {
   );
   const bookSubtotal = bp?.subtotal ?? 0;
 
+  // The book's own free-delivery offer, for the way the buyer is paying now —
+  // the same rule order.service applies (book.pricing → freeDeliveryApplies).
+  const freeShip = useMemo(
+    () => freeDeliveryFor(isBook ? book : null, { online: payingOnline }),
+    [isBook, book, payingOnline]
+  );
+
   // The coupon discount, on the product price AFTER the book's own offers — the
   // same base and formula the server uses, so the summary and the invoice agree.
   // Recomputes when the pay mode (and thus the online offer) changes the base.
@@ -335,10 +342,16 @@ export default function CheckoutView() {
    */
   const onlineOfferLine = useMemo(() => {
     const o = bp?.offers.online;
-    if (!o?.enabled) return undefined;
-    if (o.type === "percent") return o.percent > 0 ? S.onlineOffPct(o.percent) : undefined;
-    return o.amount > 0 ? S.onlineOffTk(o.amount) : undefined;
-  }, [bp, S]);
+    const parts: string[] = [];
+    if (o?.enabled) {
+      if (o.type === "percent" && o.percent > 0) parts.push(S.onlineOffPct(o.percent));
+      if (o.type === "fixed" && o.amount > 0) parts.push(S.onlineOffTk(o.amount));
+    }
+    // Free delivery kept for paying online is a reason to pick it, so it is
+    // said on that option too.
+    if (freeShip.enabled && freeShip.onlineOnly) parts.push(freeShip.label || S.freeShipDefault);
+    return parts.length ? parts.join(" + ") : undefined;
+  }, [bp, S, freeShip]);
 
   // Named discount rows for the summary: the headline offer, the extra online
   // offer, then the coupon. A blank admin label falls back to a default.
@@ -487,7 +500,8 @@ export default function CheckoutView() {
   // A free-delivery coupon zeroes the delivery ROW rather than taking the same
   // taka off the books, because that row is what the buyer checks against what
   // the rider asks for. Same rule the order service applies on create.
-  const deliveryCharge = appliedCoupon?.freeDelivery ? 0 : deliveryBeforeCoupon;
+  // The book's own free-delivery offer waives it the same way (4 Dec 2026).
+  const deliveryCharge = appliedCoupon?.freeDelivery || (isPrinted && freeShip.applies) ? 0 : deliveryBeforeCoupon;
 
   // ── Meta Pixel: the order form was opened ─────────────────────────────────
   // Once per tab session: a buyer who reloads the form, or leaves to sign in to
@@ -1577,6 +1591,15 @@ export default function CheckoutView() {
                 S={summaryLabels(S)}
                 showDelivery={Boolean(isPrinted && !outOfStock)}
                 deliveryCharge={deliveryCharge}
+                deliveryWaivedFrom={deliveryCharge === 0 ? deliveryBeforeCoupon : 0}
+                freeDeliveryLabel={
+                  isPrinted && freeShip.applies
+                    ? freeShip.label || S.freeShipDefault
+                    : // Only a nudge the buyer can act on: online payment has to be on offer.
+                      isPrinted && freeShip.enabled && freeShip.onlineOnly && availability.gateway
+                      ? S.freeShipIfOnline
+                      : undefined
+                }
                 isCod={isCod}
                 unit={bp?.list}
                 discountLines={discountLines}
@@ -1728,6 +1751,8 @@ const EN = {
   payNow: "Pay Now",
   onlineOffPct: (v: number) => `${v}% off`,
   onlineOffTk: (v: number) => `৳${v} off`,
+  freeShipDefault: "Free delivery",
+  freeShipIfOnline: "Pay online for free delivery",
   gatewayTitle: "Pay now",
   gatewayText: "Pay with bKash or card on a secure page. Your order confirms at once.",
   gatewayBadge: "Instant",
@@ -2004,6 +2029,8 @@ const BN: Copy = {
   // Hosted gateway (bKash / SSLCommerz)
   payNow: "এখনই পেমেন্ট করুন",
   onlineOffPct: (v: number) => `${v}% ছাড়ে`,
+  freeShipDefault: "ফ্রি ডেলিভারি",
+  freeShipIfOnline: "অনলাইনে পেমেন্ট করলে ফ্রি ডেলিভারি",
   onlineOffTk: (v: number) => `৳${v} ছাড়ে`,
   gatewayTitle: "এখনই পেমেন্ট",
   gatewayText: "বিকাশ বা কার্ড দিয়ে নিরাপদ পেজে পেমেন্ট করুন। অর্ডার সাথে সাথেই কনফার্ম হবে।",

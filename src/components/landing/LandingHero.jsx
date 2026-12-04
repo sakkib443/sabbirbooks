@@ -30,7 +30,7 @@ import {
   LuVolume2,
   LuVolumeX,
 } from 'react-icons/lu';
-import { formatTk } from '@/lib/landingBook';
+import { formatTk, freeDeliveryText } from '@/lib/landingBook';
 import { landingSeoFor } from '@/lib/landingSeo';
 import { useLanguage } from '@/context/LanguageContext';
 import { renderRich } from '@/lib/richText';
@@ -250,6 +250,12 @@ export default function LandingHero({
             {price?.online && (
               <p className="mt-2 inline-flex items-center gap-2 rounded-lg bg-accent-soft/60 px-3 py-1.5 text-sm font-semibold text-accent hind-siliguri">
                 <LuBanknote className="shrink-0" /> {L.onlineExtra(discText(price.online.kind, price.online.percent, price.online.amount))}
+              </p>
+            )}
+
+            {price?.freeDelivery && (
+              <p className="mt-2 ml-0 inline-flex items-center gap-2 rounded-lg bg-accent-soft/60 px-3 py-1.5 text-sm font-semibold text-accent hind-siliguri sm:ml-2">
+                <LuTruck className="shrink-0" /> {freeDeliveryText(price.freeDelivery, isBengali)}
               </p>
             )}
 

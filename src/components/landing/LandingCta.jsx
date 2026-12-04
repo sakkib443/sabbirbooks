@@ -8,7 +8,7 @@
 
 import Link from 'next/link';
 import { LuArrowRight, LuBanknote, LuPhone, LuTruck } from 'react-icons/lu';
-import { formatTk } from '@/lib/landingBook';
+import { formatTk, freeDeliveryText } from '@/lib/landingBook';
 import { useLanguage } from '@/context/LanguageContext';
 
 const T = {
@@ -75,6 +75,12 @@ export default function LandingCta({ book, price, checkoutHref, supportPhone, de
         {price?.online && (
           <p className={`mt-1.5 text-sm font-semibold text-accent ${bn}`}>
             {L.onlineExtra(discText(price.online.kind, price.online.percent, price.online.amount))}
+          </p>
+        )}
+
+        {price?.freeDelivery && (
+          <p className={`mt-1.5 inline-flex items-center gap-1.5 text-sm font-semibold text-accent ${bn}`}>
+            <LuTruck className="shrink-0" /> {freeDeliveryText(price.freeDelivery, isBengali)}
           </p>
         )}
 

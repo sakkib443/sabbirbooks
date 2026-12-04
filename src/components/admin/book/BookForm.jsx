@@ -16,7 +16,7 @@ import {
   FiArrowLeft, FiSave, FiImage, FiType, FiUser, FiTag, FiAlignLeft,
   FiDollarSign, FiGlobe, FiBook, FiBox, FiLock, FiPlus, FiStar,
   FiFileText, FiClock, FiCalendar, FiPercent, FiVideo, FiUploadCloud,
-  FiLoader, FiList, FiChevronUp, FiChevronDown, FiTrash2, FiZap,
+  FiLoader, FiList, FiChevronUp, FiChevronDown, FiTrash2, FiZap, FiTruck,
 } from 'react-icons/fi';
 import { useToast } from '@/components/shared/Toast';
 import ImagePicker, { MultiImagePicker } from '@/components/shared/ImagePicker';
@@ -60,6 +60,8 @@ const EMPTY = {
     normal: { enabled: false, label: '', type: 'percent', percent: '', amount: '' },
     preorder: { enabled: false, label: '', type: 'percent', percent: '25', amount: '' },
     online: { enabled: false, label: '', type: 'percent', percent: '', amount: '' },
+    // Not a price cut: waives the delivery charge on an order of this book.
+    freeDelivery: { enabled: false, label: '', onlineOnly: false },
   },
   // Pre-order delivery promise, shown with the pre-order offer.
   preOrderNote: '', expectedReleaseDate: '',
@@ -80,6 +82,11 @@ const normalizeOffers = (o) => ({
   normal: toOfferRow(o?.normal, ''),
   preorder: toOfferRow(o?.preorder, '25'),
   online: toOfferRow(o?.online, ''),
+  freeDelivery: {
+    enabled: !!o?.freeDelivery?.enabled,
+    label: o?.freeDelivery?.label != null ? String(o.freeDelivery.label) : '',
+    onlineOnly: !!o?.freeDelivery?.onlineOnly,
+  },
 });
 
 // The server stores expectedReleaseDate as a Date and hands it back as a full
@@ -353,6 +360,11 @@ export default function BookForm({ mode = 'create', bookId, initialValues }) {
       normal: offer(form.offers.normal),
       preorder: offer(form.offers.preorder),
       online: offer(form.offers.online),
+      freeDelivery: {
+        enabled: !!form.offers.freeDelivery?.enabled,
+        label: (form.offers.freeDelivery?.label || '').trim(),
+        onlineOnly: !!form.offers.freeDelivery?.onlineOnly,
+      },
     };
 
     // Keep the legacy flags in lock-step with the pre-order offer, because plenty
@@ -679,6 +691,77 @@ export default function BookForm({ mode = 'create', bookId, initialValues }) {
                 onAmount={(v) => setOffer('online', { amount: v })}
                 error={errors.offer_online}
               />
+
+              {/* Free delivery — waives the delivery charge, never the price. */}
+              {(() => {
+                const fd = form.offers.freeDelivery;
+                return (
+                  <div className={`rounded-xl border p-4 transition-colors ${fd.enabled ? 'border-brand/40 bg-brand/[0.03]' : 'border-dash-line'}`}>
+                    <label className="flex items-start gap-3 cursor-pointer">
+                      <input
+                        type="checkbox" checked={fd.enabled}
+                        onChange={(e) => setOffer('freeDelivery', { enabled: e.target.checked })}
+                        className="mt-0.5 w-5 h-5 rounded border-dash-line-strong text-brand focus:ring-brand"
+                      />
+                      <span className="min-w-0">
+                        <span className="flex items-center gap-2 text-sm font-bold text-dash-ink3">
+                          <FiTruck className="text-brand" /> Free delivery
+                        </span>
+                        <span className="block text-[11px] text-dash-mute2 mt-0.5">
+                          The buyer pays no delivery charge (cash-on-delivery extra included). The book’s price and
+                          the other offers stay as they are. Works alongside every offer above.
+                        </span>
+                      </span>
+                    </label>
+
+                    {fd.enabled && (
+                      <div className="mt-4 space-y-4 border-t border-dash-line pt-4">
+                        <div>
+                          <span className="text-xs font-medium text-dash-mute">Offer name</span>
+                          <input
+                            type="text" value={fd.label}
+                            onChange={(e) => setOffer('freeDelivery', { label: e.target.value })}
+                            placeholder="ফ্রি ডেলিভারি — leave blank for this"
+                            className={`${inputCls} mt-1 border-dash-line`}
+                          />
+                        </div>
+                        <div>
+                          <span className="text-xs font-medium text-dash-mute">Who gets it</span>
+                          <div className="mt-1.5 grid grid-cols-2 gap-1.5 rounded-lg bg-dash-soft p-1">
+                            {[
+                              { id: false, label: 'Everyone' },
+                              { id: true, label: 'Online payment only' },
+                            ].map((t) => {
+                              const on = fd.onlineOnly === t.id;
+                              return (
+                                <button
+                                  key={String(t.id)} type="button"
+                                  onClick={() => setOffer('freeDelivery', { onlineOnly: t.id })}
+                                  className={`rounded-md px-2 py-2 text-[13px] font-semibold transition-all ${
+                                    on ? 'bg-brand text-white shadow-sm shadow-brand/25' : 'text-dash-mute hover:bg-dash-card hover:text-dash-ink3'
+                                  }`}
+                                >
+                                  {t.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <p className="text-[11px] text-dash-mute2 mt-1.5">
+                            {fd.onlineOnly
+                              ? 'Free only when the buyer pays online; cash on delivery pays the normal charge. Checkout says so on the pay-online option.'
+                              : 'Free for every buyer, cash on delivery too.'}
+                          </p>
+                        </div>
+                        <p className="rounded-lg bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-800 ring-1 ring-amber-200">
+                          The courier still charges the shop for the parcel — the Accounts and dashboard “without delivery”
+                          figures keep taking it off as before. If an order mixes this book with one that does not have free
+                          delivery, the normal charge applies.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           </Card>
 

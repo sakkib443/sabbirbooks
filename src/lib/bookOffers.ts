@@ -25,7 +25,31 @@ export interface BookOffers {
   normal?: BookOffer | null;
   preorder?: BookOffer | null;
   online?: BookOffer | null;
+  /** Waives the delivery charge — never the price. See freeDeliveryFor(). */
+  freeDelivery?: { enabled?: boolean; label?: string; onlineOnly?: boolean } | null;
 }
+
+/**
+ * The book's free-delivery offer (4 Dec 2026), as the server reads it
+ * (book.pricing.ts → resolveFreeDelivery / freeDeliveryApplies). It touches
+ * the delivery row only: an order it applies to ships for ৳0, the way a
+ * free-delivery coupon makes it. `label` is the admin's name, '' when blank.
+ */
+export const freeDeliveryFor = (
+  book: { offers?: BookOffers | null } | null | undefined,
+  opts: { online: boolean }
+) => {
+  const f = book?.offers?.freeDelivery;
+  const enabled = !!f?.enabled;
+  const onlineOnly = !!f?.onlineOnly;
+  return {
+    enabled,
+    onlineOnly,
+    label: (f?.label ?? "").toString().trim(),
+    /** True when this buyer, paying this way, gets it. */
+    applies: enabled && (!onlineOnly || opts.online),
+  };
+};
 
 export interface OfferBook {
   price?: number;

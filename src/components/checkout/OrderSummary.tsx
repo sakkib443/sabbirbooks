@@ -49,6 +49,8 @@ export function OrderSummary({
   bn,
   S,
   deliveryCharge = 0,
+  deliveryWaivedFrom = 0,
+  freeDeliveryLabel,
   showDelivery = false,
   unit: unitOverride,
   discountLines,
@@ -62,6 +64,10 @@ export function OrderSummary({
   S: Labels;
   // Printed books only — a course or a download ships nothing.
   deliveryCharge?: number;
+  /** What delivery would have cost when a coupon or the book's offer made it free. */
+  deliveryWaivedFrom?: number;
+  /** The free-delivery offer's name, or a "pay online for free delivery" nudge. */
+  freeDeliveryLabel?: string;
   showDelivery?: boolean;
   isCod?: boolean;
   // The catalogue unit price for a book (before offers); every discount shows
@@ -137,9 +143,23 @@ export function OrderSummary({
         </div>
 
         {showDelivery && (
-          <Row label={S.delivery} bn={bn}>
-            {deliveryCharge === 0 ? <span className="text-accent">{S.free}</span> : formatTk(deliveryCharge)}
-          </Row>
+          <>
+            <Row label={S.delivery} bn={bn}>
+              {deliveryCharge === 0 ? (
+                <span className="text-accent">
+                  {deliveryWaivedFrom > 0 && (
+                    <s className="mr-1.5 font-normal text-muted-foreground">{formatTk(deliveryWaivedFrom)}</s>
+                  )}
+                  {S.free}
+                </span>
+              ) : (
+                formatTk(deliveryCharge)
+              )}
+            </Row>
+            {freeDeliveryLabel && (
+              <p className={cn("-mt-1 text-right text-[11px] font-semibold text-accent", bn)}>🚚 {freeDeliveryLabel}</p>
+            )}
+          </>
         )}
 
         {/* The first sum: books + delivery. With no discount it is the payable. */}
