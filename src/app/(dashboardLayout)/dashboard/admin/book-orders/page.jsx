@@ -640,9 +640,14 @@ export default function BookOrdersPage() {
 
   // The per-college PDF picker, and the college directory behind it. The
   // directory is what lets the list show a college that has NOT ordered, and
-  // where each college's type and university come from.
+  // where each college's type and division come from.
   const [picker, setPicker] = useState(null); // { rows, fromLatest } | null
   const [pickerSort, setPickerSort] = useState('orders');
+  // Narrow the list before ticking: government/private/army, and division.
+  // The shop sends a courier round one division at a time, and prints the
+  // government colleges as one batch, so these are the two cuts it asks for.
+  const [pickerType, setPickerType] = useState('');
+  const [pickerDivision, setPickerDivision] = useState('');
   const [pickerEmpty, setPickerEmpty] = useState(false);
   const [pickerPick, setPickerPick] = useState(() => new Set());
   const [directory, setDirectory] = useState([]);
@@ -750,7 +755,7 @@ export default function BookOrdersPage() {
   useEffect(() => { fetchOrders(); }, []); // initial load
 
   // The college directory, once. Public route, 112 short rows, and the orders
-  // themselves only carry a college NAME — type and university live here.
+  // themselves only carry a college NAME — type and division live here.
   useEffect(() => {
     let alive = true;
     fetch(`${API}/medical-colleges`)
@@ -1435,7 +1440,7 @@ export default function BookOrdersPage() {
             ? 0
             : matching.filter((o) => o.status === 'cancelled' && collegeOf(o) === name).length,
         type: meta.get(name)?.type || '',
-        university: meta.get(name)?.university || '',
+        division: meta.get(name)?.division || '',
       }));
       for (const c of directory) {
         if (!byCollege.has(c.name)) {
@@ -1446,10 +1451,14 @@ export default function BookOrdersPage() {
             books: 0,
             leftOut: 0,
             type: c.type || '',
-            university: c.university || '',
+            division: c.division || '',
           });
         }
       }
+      // A filter left over from the last PDF would hide colleges this one has
+      // orders for, and the tick-everything below would then quietly skip them.
+      setPickerType('');
+      setPickerDivision('');
       setPicker({ rows, fromLatest, range: pre ? range : undefined, dayLabel: pre ? dayLabel : undefined });
       // Everything with orders starts ticked: that is the old one-press
       // behaviour, one confirmation later.
@@ -1462,13 +1471,29 @@ export default function BookOrdersPage() {
   };
 
 
-  // How the picker list is ordered. Four questions the shop actually asks of
-  // it: what is it called, who ordered most, is it government or private, and
-  // which university is it under. A college with no university filled in sorts
-  // last rather than first, so the unknowns do not head the list.
+  // The divisions worth offering: the ones this list actually holds. Derived
+  // rather than hard-coded, so a college whose division the directory spells
+  // differently is still reachable instead of silently unpickable.
+  const pickerDivisions = useMemo(() => {
+    if (!picker) return [];
+    // Division names are stored in Bengali ("ঢাকা", "চট্টগ্রাম"), so they are
+    // collated in Bengali — 'en' would order them by code point instead.
+    return [...new Set(picker.rows.map((r) => r.division).filter(Boolean))].sort((a, b) =>
+      a.localeCompare(b, 'bn')
+    );
+  }, [picker]);
+
+  // The list as the dialog shows it: narrowed by type and division first, then
+  // ordered. Everything downstream — the count line, Select all, and the
+  // download itself — reads this, so what is on screen is what comes out.
   const pickerRows = useMemo(() => {
     if (!picker) return [];
-    const rows = pickerEmpty ? picker.rows : picker.rows.filter((r) => r.count > 0);
+    const rows = picker.rows.filter(
+      (r) =>
+        (pickerEmpty || r.count > 0) &&
+        (!pickerType || r.type === pickerType) &&
+        (!pickerDivision || r.division === pickerDivision)
+    );
     const byName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'en');
     const TYPE_ORDER = { government: 0, army: 1, private: 2 };
     const sorted = [...rows];
@@ -1477,22 +1502,27 @@ export default function BookOrdersPage() {
       sorted.sort(
         (a, b) => (TYPE_ORDER[a.type] ?? 9) - (TYPE_ORDER[b.type] ?? 9) || byName(a, b)
       );
-    } else if (pickerSort === 'university') {
+    } else if (pickerSort === 'division') {
+      // A college with no division sorts last rather than first, so the
+      // unknowns do not head the list.
       sorted.sort((a, b) => {
-        const au = a.university || '';
-        const bu = b.university || '';
-        if (!au !== !bu) return au ? -1 : 1;
-        return au.localeCompare(bu, 'en') || byName(a, b);
+        const ad = a.division || '';
+        const bd = b.division || '';
+        if (!ad !== !bd) return ad ? -1 : 1;
+        return ad.localeCompare(bd, 'bn') || byName(a, b);
       });
     } else sorted.sort(byName);
     return sorted;
-  }, [picker, pickerSort, pickerEmpty]);
+  }, [picker, pickerSort, pickerEmpty, pickerType, pickerDivision]);
 
   const pickedCount = pickerRows.filter((r) => r.count > 0 && pickerPick.has(r.name)).length;
   /** Step two: build a PDF for each ticked college and hand them over. */
   const downloadCollegePdfs = async () => {
     if (!picker || exporting) return;
-    const chosen = picker.rows.filter((r) => r.count > 0 && pickerPick.has(r.name));
+    // pickerRows, not picker.rows: the files come out in the order on screen,
+    // and a college the filter has hidden is not quietly printed because its
+    // tick survived from before the filter was set.
+    const chosen = pickerRows.filter((r) => r.count > 0 && pickerPick.has(r.name));
     if (chosen.length === 0) {
       showToast('error', 'Tick at least one college');
       return;
@@ -1924,13 +1954,25 @@ export default function BookOrdersPage() {
                   className="w-full rounded-lg border border-dash-line bg-dash-card px-3 py-2 text-sm text-dash-ink4 outline-none focus:border-brand"
                 >
                   <option value="">All medical colleges together — one PDF</option>
-                  <option value={EACH_COLLEGE}>A separate PDF for each college</option>
+                  <option value={EACH_COLLEGE}>
+                    Choose colleges — tick any number, one PDF each
+                  </option>
                   {pdfCollegeNames.map((name) => (
                     <option key={name} value={name}>
                       {name}
                     </option>
                   ))}
                 </select>
+                {/* The names below the second choice are a shortcut to one
+                    college. Anything more than one — or government only, or a
+                    whole division — is the picker, so it is worth saying that
+                    out loud: the select itself takes only one name. */}
+                {pdfCollege === EACH_COLLEGE && (
+                  <p className="mt-1.5 text-[11px] text-dash-mute2">
+                    Download opens the college list: filter by government / private or by
+                    division, then tick as many as you want.
+                  </p>
+                )}
               </div>
               <button
                 type="button"
@@ -3133,13 +3175,15 @@ export default function BookOrdersPage() {
             <div className="flex items-start justify-between gap-3 border-b border-dash-line px-4 py-3">
               <div>
                 <h2 className="flex items-center gap-2 text-base font-bold text-dash-ink2">
-                  <FiLayers className="text-brand" /> PDF per medical college
+                  <FiLayers className="text-brand" /> Choose medical colleges
                 </h2>
                 <p className="mt-0.5 text-xs text-dash-mute2">
-                  {pickerRows.filter((r) => r.count > 0).length} college(s) ordered
-                  {picker.rows.length > pickerRows.length
-                    ? ` · ${picker.rows.length - pickerRows.length} hidden with no orders`
-                    : ''}
+                  {pickerRows.filter((r) => r.count > 0).length} college(s) shown
+                  {(() => {
+                    const ordered = picker.rows.filter((r) => r.count > 0).length;
+                    const hidden = ordered - pickerRows.filter((r) => r.count > 0).length;
+                    return hidden > 0 ? ` · ${hidden} of ${ordered} hidden by the filters` : '';
+                  })()}
                 </p>
               </div>
               <button
@@ -3151,13 +3195,64 @@ export default function BookOrdersPage() {
               </button>
             </div>
 
+            {/* Narrow, then order. Both rows act on the same list the Download
+                button prints, so what is ticked on screen is what comes out. */}
+            <div className="flex flex-wrap items-center gap-2 border-b border-dash-line bg-dash-soft/50 px-4 py-2.5">
+              <span className="text-xs font-semibold text-dash-mute">Show</span>
+              <select
+                value={pickerType}
+                onChange={(e) => setPickerType(e.target.value)}
+                aria-label="College type"
+                className="rounded-lg border border-dash-line bg-dash-card px-2 py-1.5 text-xs font-semibold text-dash-ink4 outline-none focus:border-brand"
+              >
+                <option value="">All colleges</option>
+                <option value="government">Government only</option>
+                <option value="private">Private only</option>
+                <option value="army">Army only</option>
+              </select>
+              <select
+                value={pickerDivision}
+                onChange={(e) => setPickerDivision(e.target.value)}
+                aria-label="Division"
+                disabled={pickerDivisions.length === 0}
+                className="rounded-lg border border-dash-line bg-dash-card px-2 py-1.5 text-xs font-semibold text-dash-ink4 outline-none focus:border-brand disabled:opacity-50"
+              >
+                <option value="">All divisions</option>
+                {pickerDivisions.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+              {(pickerType || pickerDivision) && (
+                <button
+                  onClick={() => {
+                    setPickerType('');
+                    setPickerDivision('');
+                  }}
+                  className="rounded-lg px-2 py-1.5 text-xs font-semibold text-brand-ink hover:underline"
+                >
+                  Clear filters
+                </button>
+              )}
+              <label className="ml-auto flex cursor-pointer select-none items-center gap-2 text-xs text-dash-ink4">
+                <input
+                  type="checkbox"
+                  checked={pickerEmpty}
+                  onChange={(e) => setPickerEmpty(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-dash-line-strong text-brand focus:ring-brand"
+                />
+                Show colleges with no orders
+              </label>
+            </div>
+
             <div className="flex flex-wrap items-center gap-2 border-b border-dash-line bg-dash-soft/50 px-4 py-2.5">
               <span className="text-xs font-semibold text-dash-mute">Sort by</span>
               {[
                 { key: 'orders', label: 'Most orders' },
                 { key: 'name', label: 'Name A–Z' },
                 { key: 'type', label: 'Government / private' },
-                { key: 'university', label: 'University' },
+                { key: 'division', label: 'Division' },
               ].map((s) => (
                 <button
                   key={s.key}
@@ -3172,20 +3267,15 @@ export default function BookOrdersPage() {
                   {s.label}
                 </button>
               ))}
-              <label className="ml-auto flex cursor-pointer select-none items-center gap-2 text-xs text-dash-ink4">
-                <input
-                  type="checkbox"
-                  checked={pickerEmpty}
-                  onChange={(e) => setPickerEmpty(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded border-dash-line-strong text-brand focus:ring-brand"
-                />
-                Show colleges with no orders
-              </label>
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto">
               {pickerRows.length === 0 ? (
-                <p className="px-4 py-10 text-center text-sm text-dash-mute2">No colleges to show.</p>
+                <p className="px-4 py-10 text-center text-sm text-dash-mute2">
+                  {pickerType || pickerDivision
+                    ? 'No college matches these filters.'
+                    : 'No colleges to show.'}
+                </p>
               ) : (
                 pickerRows.map((r) => {
                   const none = r.count === 0;
@@ -3217,7 +3307,7 @@ export default function BookOrdersPage() {
                         <span className="block truncate text-[11px] text-dash-mute2">
                           {[
                             r.type && COLLEGE_TYPE_LABEL[r.type],
-                            r.university,
+                            r.division,
                             r.leftOut > 0 && `${r.leftOut} cancelled left out`,
                           ]
                             .filter(Boolean)
@@ -3245,7 +3335,7 @@ export default function BookOrdersPage() {
                 }
                 className="rounded-lg border border-dash-line px-3 py-1.5 text-xs font-semibold text-dash-ink4 transition-colors hover:text-dash-ink3"
               >
-                Select all
+                {pickerType || pickerDivision ? 'Select all shown' : 'Select all'}
               </button>
               <button
                 onClick={() => setPickerPick(new Set())}
