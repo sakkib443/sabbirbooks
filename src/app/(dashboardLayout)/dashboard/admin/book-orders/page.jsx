@@ -198,7 +198,6 @@ const SCOPED_PRESETS = ['yesterday', 'today', 'tomorrow', '3d', '7d'];
 // The two on the bar itself (18 Oct 2026); the rest live under "Sort by".
 const QUICK_PRESETS = ['today', 'tomorrow'];
 // The PDF menu's "one file per college" choice.
-const EACH_COLLEGE = '__each__';
 
 /** The window a shortcut covers, ready for the query. Null = every date. */
 /**
@@ -624,7 +623,7 @@ export default function BookOrdersPage() {
   const [pdfOpen, setPdfOpen] = useState(false);
   const [pdfMode, setPdfMode] = useState('shown'); // shown | all | dates
   const [pdfDates, setPdfDates] = useState({ from: '', to: '' });
-  const [pdfCollege, setPdfCollege] = useState(''); // '' all together | EACH_COLLEGE | a name
+  const [pdfCollege, setPdfCollege] = useState(''); // '' all together | a name
   const sortRef = useRef(null);
   const pdfRef = useRef(null);
   // A click anywhere else closes an open menu.
@@ -1611,11 +1610,11 @@ export default function BookOrdersPage() {
   };
 
   /**
-   * The PDF menu's Download. Which orders: the dates on screen, every date,
-   * or dates picked in the menu. Which colleges: all together in one file,
-   * one file per college (through the college list), or a single college.
+   * The PDF menu's two buttons. Which orders: the dates on screen, every date,
+   * or dates picked in the menu. Which colleges: all together or a single one
+   * (Download), or one file each through the college list (`perCollege`).
    */
-  const runPdf = async () => {
+  const runPdf = async ({ perCollege = false } = {}) => {
     if (exporting) return;
     let pre = null;
     let range;
@@ -1646,7 +1645,7 @@ export default function BookOrdersPage() {
       }
     }
     setPdfOpen(false);
-    if (pdfCollege === EACH_COLLEGE) return openCollegePicker(pre, range, dayLabel);
+    if (perCollege) return openCollegePicker(pre, range, dayLabel);
     return exportPdfFor({ pre, college: pdfCollege, range, dayLabel });
   };
 
@@ -1893,7 +1892,20 @@ export default function BookOrdersPage() {
         {/* PDF: one small button; what goes in it is chosen inside. Never
             for a manager (18 Oct 2026). */}
         {canPdf && (
-        <div className="relative ml-auto" ref={pdfRef}>
+        <div className="ml-auto flex items-center gap-2">
+        {/* Back on the bar (31 Dec 2026). Folded into the PDF menu's college
+            dropdown, the sorting and the government / private filter behind
+            it could not be found, and the shop took them for removed. */}
+        <button
+          type="button"
+          onClick={() => openCollegePicker()}
+          disabled={loading || exporting}
+          title="List the medical colleges by orders, government / private or division, then download a PDF for the ones you tick"
+          className="flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-brand px-3 py-1.5 text-xs font-semibold text-brand-ink transition-colors hover:bg-dash-soft disabled:opacity-50"
+        >
+          <FiLayers /> PDF per college
+        </button>
+        <div className="relative" ref={pdfRef}>
           <button
             type="button"
             onClick={() => setPdfOpen((o) => !o)}
@@ -1954,36 +1966,33 @@ export default function BookOrdersPage() {
                   className="w-full rounded-lg border border-dash-line bg-dash-card px-3 py-2 text-sm text-dash-ink4 outline-none focus:border-brand"
                 >
                   <option value="">All medical colleges together — one PDF</option>
-                  <option value={EACH_COLLEGE}>
-                    Choose colleges — tick any number, one PDF each
-                  </option>
                   {pdfCollegeNames.map((name) => (
                     <option key={name} value={name}>
                       {name}
                     </option>
                   ))}
                 </select>
-                {/* The names below the second choice are a shortcut to one
-                    college. Anything more than one — or government only, or a
-                    whole division — is the picker, so it is worth saying that
-                    out loud: the select itself takes only one name. */}
-                {pdfCollege === EACH_COLLEGE && (
-                  <p className="mt-1.5 text-[11px] text-dash-mute2">
-                    Download opens the college list: filter by government / private or by
-                    division, then tick as many as you want.
-                  </p>
-                )}
               </div>
               <button
                 type="button"
-                onClick={runPdf}
+                onClick={() => runPdf()}
                 disabled={exporting || (pdfMode === 'dates' && !pdfDates.from && !pdfDates.to)}
                 className="flex w-full items-center justify-center gap-2 rounded-lg bg-brand px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-hover disabled:opacity-50"
               >
                 {exporting ? <FiLoader className="animate-spin" /> : <FiDownload />} Download
               </button>
+              {/* The same college list as the bar's button, for the dates chosen here. */}
+              <button
+                type="button"
+                onClick={() => runPdf({ perCollege: true })}
+                disabled={exporting || (pdfMode === 'dates' && !pdfDates.from && !pdfDates.to)}
+                className="flex w-full items-center justify-center gap-2 rounded-lg border border-brand px-4 py-2 text-sm font-semibold text-brand-ink hover:bg-dash-soft disabled:opacity-50"
+              >
+                <FiLayers /> Sort and choose colleges
+              </button>
             </div>
           )}
+        </div>
         </div>
         )}
       </div>
