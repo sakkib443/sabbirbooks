@@ -122,6 +122,11 @@ const deliveryShownOf = (o) =>
 // "25-26 · 1st yr" — the buyer's academic session (24 Oct 2026; 25-26 is 1st year, 24-25 is 2nd).
 const SESSION_YEAR = { '25-26': '1st yr', '24-25': '2nd yr' };
 const sessionLabel = (s) => (SESSION_YEAR[s] ? `${s} · ${SESSION_YEAR[s]}` : s);
+// The sessions the college PDFs can be narrowed to (31 Dec 2026). Orders from
+// before the checkout asked, and imports without one, hold no session.
+const SESSIONS = ['24-25', '25-26', '26-27'];
+const NO_SESSION = 'none';
+const inSession = (o, s) => !s || (s === NO_SESSION ? !o.session : o.session === s);
 // An order's money without the delivery charge — what its books sold for.
 const bookMoneyOf = (o) => (o?.total || 0) - deliveryShownOf(o);
 
@@ -647,6 +652,7 @@ export default function BookOrdersPage() {
   // government colleges as one batch, so these are the two cuts it asks for.
   const [pickerType, setPickerType] = useState('');
   const [pickerDivision, setPickerDivision] = useState('');
+  const [pickerSession, setPickerSession] = useState(''); // '' all | a session | NO_SESSION
   const [pickerEmpty, setPickerEmpty] = useState(false);
   const [pickerPick, setPickerPick] = useState(() => new Set());
   const [directory, setDirectory] = useState([]);
@@ -1329,7 +1335,7 @@ export default function BookOrdersPage() {
   const pdfDays = dayFrom && dayTo ? (dayFrom === dayTo ? dayTo : `${dayFrom} to ${dayTo}`) : bdDate();
   const pdfFileName = (subject, days = pdfDays) =>
     `${safeFileName(`${subject || pdfArea || brand.englishName} - ${days || pdfDays}`)} orders.pdf`;
-  const pdfText = ({ list, leftOut = 0, fromLatest = 0, onlySelected = false, heading = '', range }) => {
+  const pdfText = ({ list, leftOut = 0, fromLatest = 0, onlySelected = false, heading = '', range, session = '' }) => {
     // The PDF menu can print dates other than the screen's.
     const win = range === undefined ? dateRange : range;
     const madeAt = formatBdFull(new Date());
@@ -1343,6 +1349,7 @@ export default function BookOrdersPage() {
         `Date: ${win ? `${formatBdFull(win.from)} to ${formatBdFull(win.to)}` : 'all dates'}`,
         `Status: ${STATUS_TEXT[statusFilter] || statusFilter}`,
         !heading && collegeFilter && `Medical college: ${collegeFilter}`,
+        session && `Session: ${session === NO_SESSION ? 'not given' : sessionLabel(session)}`,
         pdfArea && `Area: ${pdfArea}`,
         search.trim() && `Search: ${search.trim()}`,
       ].filter(Boolean),
@@ -1434,10 +1441,10 @@ export default function BookOrdersPage() {
         // Cancelled orders are left out of the PDF itself, so the count on
         // screen has to be the count in the file, and this is what the file
         // says it left behind.
-        leftOut:
+        cancelled:
           statusFilter === 'cancelled'
-            ? 0
-            : matching.filter((o) => o.status === 'cancelled' && collegeOf(o) === name).length,
+            ? []
+            : matching.filter((o) => o.status === 'cancelled' && collegeOf(o) === name),
         type: meta.get(name)?.type || '',
         division: meta.get(name)?.division || '',
       }));
@@ -1448,7 +1455,7 @@ export default function BookOrdersPage() {
             group: [],
             count: 0,
             books: 0,
-            leftOut: 0,
+            cancelled: [],
             type: c.type || '',
             division: c.division || '',
           });
@@ -1458,6 +1465,7 @@ export default function BookOrdersPage() {
       // orders for, and the tick-everything below would then quietly skip them.
       setPickerType('');
       setPickerDivision('');
+      setPickerSession('');
       setPicker({ rows, fromLatest, range: pre ? range : undefined, dayLabel: pre ? dayLabel : undefined });
       // Everything with orders starts ticked: that is the old one-press
       // behaviour, one confirmation later.
@@ -1482,12 +1490,33 @@ export default function BookOrdersPage() {
     );
   }, [picker]);
 
-  // The list as the dialog shows it: narrowed by type and division first, then
-  // ordered. Everything downstream — the count line, Select all, and the
+  // How many orders each session holds, for the session menu.
+  const pickerSessionCounts = useMemo(() => {
+    const counts = {};
+    for (const r of picker?.rows || []) {
+      for (const o of r.group) {
+        const key = o.session || NO_SESSION;
+        counts[key] = (counts[key] || 0) + 1;
+      }
+    }
+    return counts;
+  }, [picker]);
+
+  // The list as the dialog shows it: each college cut to the session chosen,
+  // then narrowed by type and division, then ordered. Everything downstream — the count line, Select all, and the
   // download itself — reads this, so what is on screen is what comes out.
   const pickerRows = useMemo(() => {
     if (!picker) return [];
-    const rows = picker.rows.filter(
+    const rows = picker.rows.map((r) => {
+      const group = pickerSession ? r.group.filter((o) => inSession(o, pickerSession)) : r.group;
+      return {
+        ...r,
+        group,
+        count: group.length,
+        books: group.reduce((n, o) => n + copiesOf(o), 0),
+        leftOut: r.cancelled.filter((o) => inSession(o, pickerSession)).length,
+      };
+    }).filter(
       (r) =>
         (pickerEmpty || r.count > 0) &&
         (!pickerType || r.type === pickerType) &&
@@ -1512,7 +1541,7 @@ export default function BookOrdersPage() {
       });
     } else sorted.sort(byName);
     return sorted;
-  }, [picker, pickerSort, pickerEmpty, pickerType, pickerDivision]);
+  }, [picker, pickerSort, pickerEmpty, pickerType, pickerDivision, pickerSession]);
 
   const pickedCount = pickerRows.filter((r) => r.count > 0 && pickerPick.has(r.name)).length;
   /** Step two: build a PDF for each ticked college and hand them over. */
@@ -1537,13 +1566,19 @@ export default function BookOrdersPage() {
             fromLatest: picker.fromLatest,
             range: picker.range,
             heading: `Medical college: ${row.name || 'not given'}`,
+            session: pickerSession,
           }),
           rows: row.group.map(printRowOf),
         });
         files.push({
           college: row.name,
           count: row.group.length,
-          name: pdfFileName(row.name || 'No college', picker.dayLabel),
+          name: pdfFileName(
+            [row.name || 'No college', pickerSession && (pickerSession === NO_SESSION ? 'no session' : pickerSession)]
+              .filter(Boolean)
+              .join(' - '),
+            picker.dayLabel
+          ),
           blob,
         });
       }
@@ -3233,11 +3268,28 @@ export default function BookOrdersPage() {
                   </option>
                 ))}
               </select>
-              {(pickerType || pickerDivision) && (
+              <select
+                value={pickerSession}
+                onChange={(e) => setPickerSession(e.target.value)}
+                aria-label="Session"
+                className="rounded-lg border border-dash-line bg-dash-card px-2 py-1.5 text-xs font-semibold text-dash-ink4 outline-none focus:border-brand"
+              >
+                <option value="">All sessions</option>
+                {SESSIONS.map((v) => (
+                  <option key={v} value={v}>
+                    {sessionLabel(v)} ({pickerSessionCounts[v] || 0})
+                  </option>
+                ))}
+                {pickerSessionCounts[NO_SESSION] > 0 && (
+                  <option value={NO_SESSION}>No session given ({pickerSessionCounts[NO_SESSION]})</option>
+                )}
+              </select>
+              {(pickerType || pickerDivision || pickerSession) && (
                 <button
                   onClick={() => {
                     setPickerType('');
                     setPickerDivision('');
+                    setPickerSession('');
                   }}
                   className="rounded-lg px-2 py-1.5 text-xs font-semibold text-brand-ink hover:underline"
                 >
@@ -3281,7 +3333,7 @@ export default function BookOrdersPage() {
             <div className="min-h-0 flex-1 overflow-y-auto">
               {pickerRows.length === 0 ? (
                 <p className="px-4 py-10 text-center text-sm text-dash-mute2">
-                  {pickerType || pickerDivision
+                  {pickerType || pickerDivision || pickerSession
                     ? 'No college matches these filters.'
                     : 'No colleges to show.'}
                 </p>
@@ -3344,7 +3396,7 @@ export default function BookOrdersPage() {
                 }
                 className="rounded-lg border border-dash-line px-3 py-1.5 text-xs font-semibold text-dash-ink4 transition-colors hover:text-dash-ink3"
               >
-                {pickerType || pickerDivision ? 'Select all shown' : 'Select all'}
+                {pickerType || pickerDivision || pickerSession ? 'Select all shown' : 'Select all'}
               </button>
               <button
                 onClick={() => setPickerPick(new Set())}
